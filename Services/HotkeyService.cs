@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Windows.Threading;
 
 namespace SoldatWatch.Services;
 
@@ -7,7 +8,9 @@ namespace SoldatWatch.Services;
 /// RegisterHotKey не различает левый/правый Ctrl, поэтому используется
 /// низкоуровневый хук WH_KEYBOARD_LL. Нажатие стрелки при зажатом правом Ctrl
 /// «гасится», чтобы не двигать курсор в редакторах.
-/// Хук ставится на UI-потоке, поэтому события приходят прямо в него.
+/// Хук ставится на UI-потоке, события и лог уходят из колбэка:
+/// долгий колбэк (диск/анимации) может превысить лимит Windows на LL-хуки,
+/// после чего события клавиш молча теряются — это причина «залипания» Ctrl.
 /// </summary>
 public sealed class HotkeyService : IDisposable
 {
@@ -28,10 +31,20 @@ public sealed class HotkeyService : IDisposable
     private const int VK_RCONTROL = 0xA3;
     private const uint LLKHF_INJECTED = 0x10;
 
+    /// <summary>Дольше этого (мс) Ctrl физически не держат — лечим «залипший» Ctrl.</summary>
+    private const long StaleCtrlMs = 5000;
+
+    /// <summary>Окно автоповтора клавиши (мс): зажатая комбинация срабатывает один раз.</summary>
+    private const long AutoRepeatMs = 250;
+
     private IntPtr _hook;
     private readonly Native.HookProc _proc; // поле держит делегат живым для нативного хука
+    private readonly Dispatcher _dispatcher; // поток хука; события поднимаем вне колбэка
     private bool _ctrlDown; // состояние Ctrl отслеживаем по событиям хука — GetAsyncKeyState
-                             // внутри LL-хука ненадёжен (возвращает 0 даже для зажатого Ctrl)
+                            // внутри LL-хука для свежих нажатий ненадёжен
+    private long _rctrlDownTick; // когда был keydown правого Ctrl
+    private uint _lastVk; // последняя клавиша комбинации — для отсечки автоповтора
+    private long _lastVkTick;
     private DateTime _lastNoCtrlLogUtc = DateTime.MinValue; // троттлинг записи в лог
 
     public bool Installed => _hook != IntPtr.Zero;
@@ -39,6 +52,7 @@ public sealed class HotkeyService : IDisposable
     public HotkeyService()
     {
         _proc = HookCallback;
+        _dispatcher = Dispatcher.CurrentDispatcher;
         _hook = Native.SetWindowsHookEx(WH_KEYBOARD_LL, _proc, Native.GetModuleHandle(null), 0);
         if (_hook == IntPtr.Zero)
         {
@@ -61,10 +75,25 @@ public sealed class HotkeyService : IDisposable
 
             // отслеживаем ПРАВЫЙ Ctrl по его собственным событиям
             if (vk == VK_RCONTROL)
+            {
                 _ctrlDown = isKeyDown;
+                if (isKeyDown) _rctrlDownTick = Environment.TickCount64;
+            }
+            else if (!isKeyDown && vk == _lastVk)
+            {
+                _lastVk = 0; // клавишу отпустили — следующий нажим снова сработает
+            }
 
             if (isKeyDown && (info.Flags & LLKHF_INJECTED) == 0)
             {
+                // лечим «залипший» Ctrl (потерянный keyup): Ctrl по событиям хука
+                // держится подозрительно долго, а физически уже отпущен — сбрасываем
+                if (_ctrlDown && Environment.TickCount64 - _rctrlDownTick > StaleCtrlMs
+                    && (Native.GetAsyncKeyState(VK_RCONTROL) & 0x8000) == 0)
+                {
+                    _ctrlDown = false;
+                }
+
                 if (isArrow)
                 {
                     if (!_ctrlDown)
@@ -73,32 +102,55 @@ public sealed class HotkeyService : IDisposable
                         if ((DateTime.UtcNow - _lastNoCtrlLogUtc).TotalSeconds >= 10)
                         {
                             _lastNoCtrlLogUtc = DateTime.UtcNow;
-                            Log.Write("hook: стрелка без Ctrl (не наша комбинация)");
+                            QueueLog("hook: стрелка без Ctrl (не наша комбинация)");
                         }
                     }
                     else
                     {
-                        Log.Write("hotkey: Ctrl + стрелка");
-                        ToggleRequested?.Invoke();
+                        if (TryFire(vk))
+                        {
+                            QueueLog("hotkey: Ctrl + стрелка");
+                            _dispatcher.BeginInvoke(() => ToggleRequested?.Invoke());
+                        }
                         return (IntPtr)1; // комбинация наша — не пропускаем дальше
                     }
                 }
                 else if (vk == VK_SPACE && _ctrlDown)
                 {
-                    Log.Write("hotkey: Ctrl + Space");
-                    SpaceToggleRequested?.Invoke();
+                    if (TryFire(vk))
+                    {
+                        QueueLog("hotkey: Ctrl + Space");
+                        _dispatcher.BeginInvoke(() => SpaceToggleRequested?.Invoke());
+                    }
                     return (IntPtr)1;
                 }
                 else if (vk == VK_S && _ctrlDown)
                 {
-                    Log.Write("hotkey: Ctrl + S");
-                    SoldatToggleRequested?.Invoke();
+                    if (TryFire(vk))
+                    {
+                        QueueLog("hotkey: Ctrl + S");
+                        _dispatcher.BeginInvoke(() => SoldatToggleRequested?.Invoke());
+                    }
                     return (IntPtr)1;
                 }
             }
         }
         return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
     }
+
+    /// <summary>Автоповтор зажатой клавиши не должен дёргать окно каждые ~30 мс.</summary>
+    private bool TryFire(uint vk)
+    {
+        var now = Environment.TickCount64;
+        if (vk == _lastVk && now - _lastVkTick < AutoRepeatMs) return false;
+        _lastVk = vk;
+        _lastVkTick = now;
+        return true;
+    }
+
+    /// <summary>Лог — на пул потоков: из LL-хука нельзя делать дисковый ввод-вывод.</summary>
+    private static void QueueLog(string message)
+        => ThreadPool.QueueUserWorkItem(_ => Log.Write(message));
 
     public void Dispose()
     {

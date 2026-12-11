@@ -29,7 +29,11 @@ public static class Autostart
             if (enabled)
             {
                 var exe = Environment.ProcessPath;
-                if (string.IsNullOrEmpty(exe)) return;
+                if (string.IsNullOrEmpty(exe))
+                {
+                    SettingsEvents.Notify(); // галочка в трее должна показать реальное состояние
+                    return;
+                }
                 key.SetValue(ValueName, $"\"{exe}\"");
                 Log.Write("autostart: включен, путь " + exe);
             }
@@ -42,6 +46,7 @@ public static class Autostart
         catch (Exception ex)
         {
             Log.Write("autostart: ошибка: " + ex.Message);
+            SettingsEvents.Notify(); // запись не удалась — не показываем ложную галочку
         }
     }
 }

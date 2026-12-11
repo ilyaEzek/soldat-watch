@@ -54,6 +54,7 @@ public static class L
             ["tray_admin_badge"] = "Running as administrator ✓",
             ["tray_restart_admin"] = "Restart as administrator",
             ["tray_exit"] = "Exit",
+            ["hide_tooltip"] = "Hide (right Ctrl + arrow)",
 
             ["soldat_header"] = "🎮 Soldat 2 — who's playing",
             ["pubs"] = "Public servers",
@@ -90,6 +91,7 @@ public static class L
             ["tray_admin_badge"] = "Запущен от администратора ✓",
             ["tray_restart_admin"] = "Перезапустить от администратора",
             ["tray_exit"] = "Выход",
+            ["hide_tooltip"] = "Скрыть (правый Ctrl + стрелка)",
 
             ["soldat_header"] = "🎮 Soldat 2 — кто играет",
             ["pubs"] = "В пабах",
@@ -126,6 +128,7 @@ public static class L
             ["tray_admin_badge"] = "Exécution en tant qu'administrateur ✓",
             ["tray_restart_admin"] = "Redémarrer en administrateur",
             ["tray_exit"] = "Quitter",
+            ["hide_tooltip"] = "Masquer (Ctrl droit + flèche)",
 
             ["soldat_header"] = "🎮 Soldat 2 — qui joue",
             ["pubs"] = "Serveurs publics",
@@ -162,6 +165,7 @@ public static class L
             ["tray_admin_badge"] = "Uruchomiono jako administrator ✓",
             ["tray_restart_admin"] = "Uruchom ponownie jako administrator",
             ["tray_exit"] = "Wyjście",
+            ["hide_tooltip"] = "Ukryj (prawy Ctrl + strzałka)",
 
             ["soldat_header"] = "🎮 Soldat 2 — kto gra",
             ["pubs"] = "Serwery publiczne",

@@ -112,6 +112,8 @@ public sealed class ServerWatchMonitor
     public SoldatSnapshot? Last { get; private set; }
     public string? LastError { get; private set; }
 
+    private bool _refreshInFlight; // опрос медленнее интервала — новый не запускаем поверх
+
     public ServerWatchMonitor(double intervalSeconds = 20)
     {
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(intervalSeconds) };
@@ -122,6 +124,8 @@ public sealed class ServerWatchMonitor
 
     public async Task RefreshAsync()
     {
+        if (_refreshInFlight) return;
+        _refreshInFlight = true;
         try
         {
             var snapshot = await _service.FetchAsync();
@@ -137,6 +141,10 @@ public sealed class ServerWatchMonitor
             LastError = ex.Message;
             Log.Write("soldat: ошибка опроса: " + ex.Message);
             Updated?.Invoke(Last);
+        }
+        finally
+        {
+            _refreshInFlight = false;
         }
     }
 }

@@ -20,6 +20,9 @@ public static class Log
                 if (_firstWrite)
                 {
                     _firstWrite = false;
+                    // на чистой машине %APPDATA%\SoldatWatch ещё нет — без папки терялись бы
+                    // все записи первого сеанса (включая строку start:)
+                    Directory.CreateDirectory(System.IO.Path.GetDirectoryName(Path)!);
                     if (File.Exists(Path) && new FileInfo(Path).Length > 512 * 1024)
                         File.Delete(Path);
                 }
