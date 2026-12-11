@@ -43,7 +43,6 @@
                         Margin="0,8,10,0" Panel.ZIndex="10"
                         Background="Transparent" Foreground="#99FFFFFF"
                         Focusable="False" Cursor="Hand"
-                        ToolTip="Hide (right Ctrl + arrow)"
                         Click="HideButton_Click">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">

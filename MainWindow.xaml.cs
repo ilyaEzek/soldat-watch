@@ -21,6 +21,8 @@ public partial class MainWindow : Window, IOverlayWindow
     private readonly ServerWatchMonitor _serverWatch;
     private readonly HotkeyService? _hotkey;
     private readonly Dictionary<string, BitmapImage> _backdropCache = new();
+    private Modules.SoldatModule? _module;
+    private bool _allowExit;
     private int _hideSeq;
     private IntPtr _hwnd;
     private bool _topmostSuspended;
@@ -67,8 +69,10 @@ public partial class MainWindow : Window, IOverlayWindow
         ApplyBackdrop();
 
         // модуль один — Soldat-монитор
-        ModuleHost.Content = new SoldatModule(_serverWatch);
+        _module = new SoldatModule(_serverWatch);
+        ModuleHost.Content = _module;
         ModuleTitleText.Text = L.T("soldat_header");
+        HideOverlayButton.ToolTip = L.T("hide_tooltip");
     }
 
     private readonly DispatcherTimer _topmostTimer = CreateTopmostTimer();
@@ -90,8 +94,11 @@ public partial class MainWindow : Window, IOverlayWindow
         var exStyle = Native.GetWindowLong(_hwnd, Native.GwlExStyle);
         Native.SetWindowLong(_hwnd, Native.GwlExStyle, exStyle | Native.WsExToolWindow);
 
-        ApplyWindowRegion();
+        // сначала фактический размер окна, потом клэмп под него и только затем регион —
+        // иначе скругление считалось от стартовых 380×380 и обрезало окно при размере L
         ApplyWindowSize();
+        ClampToScreen();
+        ApplyWindowRegion();
     }
 
     /// <summary>Скругление углов окна регионом.</summary>
@@ -183,6 +190,8 @@ public partial class MainWindow : Window, IOverlayWindow
                 image = new BitmapImage();
                 image.BeginInit();
                 image.CacheOption = BitmapCacheOption.OnLoad;
+                // тема может нести огромную картинку — режем до разумного размера окна
+                image.DecodePixelWidth = 600;
                 image.UriSource = new Uri(path);
                 image.EndInit();
                 image.Freeze();
@@ -287,9 +296,23 @@ public partial class MainWindow : Window, IOverlayWindow
 
     #endregion
 
+    /// <summary>Разрешить настоящее закрытие окна («Выход» в трее, перезапуск, выход из сеанса).</summary>
+    public void AllowExit() => _allowExit = true;
+
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
+        // Alt+F4 и системное закрытие прячут окно — приложение живёт в трее,
+        // полностью его останавливает только «Выход» в меню трея
+        if (!_allowExit)
+        {
+            e.Cancel = true;
+            HideOverlay();
+            return;
+        }
+
         SavePosition();
+        _topmostTimer.Stop();
+        _module?.Dispose();
         _hotkey?.Dispose();
         ThemeService.ThemeChanged -= OnThemeChanged;
         _serverWatch.PlayersIncreased -= OnSoldatPlayersAppeared;

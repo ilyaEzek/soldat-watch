@@ -19,7 +19,7 @@ Windows notification.
 
 ## Download
 
-Grab `SoldatWatch-1.0-win-x64.zip` from the
+Grab `SoldatWatch-1.0.1-win-x64.zip` from the
 [**Releases**](../../releases) page, unzip anywhere, run `SoldatWatch.exe`.
 No installation, no .NET required — everything is included.
 

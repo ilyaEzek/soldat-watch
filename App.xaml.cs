@@ -16,6 +16,7 @@ public partial class App : Application
     private WinForms.ToolStripMenuItem _miStartHidden = null!;
     private WinForms.ToolStripMenuItem _miToasts = null!;
     private bool _suppressTrayEvents;
+    private bool _startupComplete;
 
     public static new App Current => (App)Application.Current;
 
@@ -39,11 +40,13 @@ public partial class App : Application
         // первая строка каждого сеанса: версия и путь — сразу видно, какая копия работает
         Log.Write($"start: {AppConstants.Title} {typeof(App).Assembly.GetName().Version}, запущен из: {Environment.ProcessPath}");
 
-        // любые необработанные исключения — в лог; UI-поток не роняем
+        // любые необработанные исключения — в лог; UI-поток не роняем.
+        // До завершения старта — наоборот: лучше упасть и освободить мьютекс,
+        // чем остаться невидимым «зомби», который не даст приложению запуститься снова.
         DispatcherUnhandledException += (_, args) =>
         {
             Log.Write("CRASH (UI): " + args.Exception);
-            args.Handled = true;
+            args.Handled = _startupComplete;
         };
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             Log.Write("CRASH (fatal): " + args.ExceptionObject);
@@ -61,6 +64,10 @@ public partial class App : Application
 
         if (!ConfigStore.Instance.StartHidden)
             window.Show();
+
+        // выход из сеанса Windows не должен упереться в окно, которое «прячется вместо закрытия»
+        SessionEnding += (_, _) => OverlayWindow?.AllowExit();
+        _startupComplete = true;
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -207,7 +214,11 @@ public partial class App : Application
         }
 
         menu.Items.Add(new WinForms.ToolStripSeparator());
-        menu.Items.Add(L.T("tray_exit"), null, (_, _) => Current.Shutdown());
+        menu.Items.Add(L.T("tray_exit"), null, (_, _) =>
+        {
+            OverlayWindow?.AllowExit();
+            Current.Shutdown();
+        });
 
         SettingsEvents.Changed += RefreshTrayToggles;
         RefreshTrayToggles();
@@ -306,6 +317,7 @@ public partial class App : Application
         {
             return;
         }
+        OverlayWindow?.AllowExit();
         Current.Shutdown();
     }
 
@@ -328,6 +340,7 @@ public partial class App : Application
         {
             return; // пользователь отменил UAC — продолжаем работать как раньше
         }
+        OverlayWindow?.AllowExit();
         Current.Shutdown();
     }
 
